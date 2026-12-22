@@ -1,206 +1,255 @@
 <?php
-/*
+
+/**
  * @package   JLSitemap - RadicalMart
  * @version   __DEPLOY_VERSION__
- * @author    Dmitriy Vasyukov - https://fictionlabs.ru
+ * @author    WebTolk
  * @copyright Copyright (c) 2023 Fictionlabs. All rights reserved.
  * @license   GNU/GPL license: http://www.gnu.org/copyleft/gpl.html
- * @link      https://fictionlabs.ru/
+ * @link      https://web-tolk.ru
  */
 
 namespace Joomla\Plugin\JLSitemap\RadicalMart\Extension;
 
-use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Multilanguage;
-use Joomla\CMS\Language\Text;
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Uri\Uri;
-use Joomla\Component\RadicalMart\Site\Helper\AssociationHelper;
-use Joomla\Component\RadicalMart\Site\Model\CategoriesModel;
+use Joomla\Component\RadicalMart\Site\Helper\RouteHelper;
+use Joomla\Component\RadicalMart\Site\Mapping\CategoryMapping;
+use Joomla\Database\DatabaseAwareTrait;
+use Joomla\Event\Event;
+use Joomla\Event\SubscriberInterface;
+use Joomla\Plugin\JLSitemap\RadicalMart\Sitemap\Catalog;
 use Joomla\Registry\Registry;
 
+// phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
 
-class Radicalmart extends CMSPlugin
+final class Radicalmart extends CMSPlugin implements SubscriberInterface
 {
-	/**
-	 * Affects constructor behavior. If true, language files will be loaded automatically.
-	 *
-	 * @var  boolean
-	 *
-	 * @since  0.0.1
-	 */
-	protected $autoloadLanguage = true;
+    use DatabaseAwareTrait;
 
-	/**
-	 * Method to get urls array
-	 *
-	 * @param   array     $urls    Urls array
-	 * @param   Registry  $config  Component config
-	 *
-	 * @return  array Urls array with attributes
-	 *
-	 * @since  0.0.1
-	 */
-	public function onGetUrls(&$urls, $config)
-	{
-		$multilanguage = Multilanguage::isEnabled();
+    protected $autoloadLanguage = true;
 
-		// Categories
-		if ($this->params->get('categories_enable', false))
-		{
-			$rows       = $this->getCategories();
-			$changefreq = $this->params->get('categories_changefreq', $config->get('changefreq', 'weekly'));
-			$priority   = $this->params->get('categories_priority', $config->get('priority', '0.5'));
+    /** @return array<string, string> */
+    public static function getSubscribedEvents(): array
+    {
+        return ['onGetUrls' => 'onGetUrls'];
+    }
 
-			$categories_images_enable = $this->params->get('categories_images_enable', 1);
+    public function onGetUrls(Event $event): void
+    {
+        $addCategories = (bool) $this->params->get('categories_enable', 1);
+        $addProducts   = (bool) $this->params->get('products_enable', 1);
 
-			// Add categories to arrays
-			$categories = array();
+        if ((!$addCategories && !$addProducts) || !ComponentHelper::isEnabled('com_radicalmart')) {
+            return;
+        }
 
-			foreach ($rows as $row)
-			{
-				// Prepare category object
-				$category             = new \stdClass();
-				$category->type       = Text::_('PLG_JLSITEMAP_RADICALMART_TYPES_CATEGORY');
-				$category->title      = $row->title;
-				$category->loc        = $row->link;
-				$category->changefreq = $changefreq;
-				$category->priority   = $priority;
-				$category->exclude    = false;
-				$category->alternates = AssociationHelper::getAssociations($row->id) ?? false;
+        // In the console the application language can differ from the global language.
+        $this->loadLanguage();
+        [$urls, $config] = $event->getArguments();
+        $languages       = $this->routeLanguages($config);
+        $catalog         = new Catalog($this->getDatabase(), array_keys($languages));
+        $categories      = $catalog->categories($addCategories && $this->params->get('categories_images_enable', 1));
+        $selected        = $this->categoryIds('categories_include');
+        $include         = (bool) $this->params->get('categories_mode', 1);
+        $shop            = ComponentHelper::getParams('com_radicalmart');
+        $robots          = $shop->get('robots') ?: $config->get('siteRobots', '');
+        $categoryRobots  = $shop->get('seo_category_robots') ?: $robots;
+        $productRobots   = $shop->get('seo_product_robots') ?: $robots;
+        $groups          = [];
 
-				if ($categories_images_enable)
-				{
-					$image = $row->media->get('image');
+        foreach ($categories as $id => $category) {
+            // Product routes also need categories excluded from the sitemap.
+            CategoryMapping::setMappings($id, $category->alias, (int) $category->parent_id);
+            $category->slug          = RouteHelper::createSlug($id, $category->alias);
+            $params                  = new Registry($category->params);
+            $category->productRobots = $params->get('seo_product_robots') ?: $productRobots;
 
-					if (!empty($image))
-					{
-						$category->images = array(Uri::root() . ltrim($image, '/'));
-					}
-				}
+            if (!$addCategories || $id <= 1 || !$category->visible) {
+                continue;
+            }
 
-				// Add category to array
-				$categories[] = $category;
+            if ($selected && \in_array($id, $selected, true) !== $include) {
+                continue;
+            }
 
-				// Add category to alternates array
-				if ($multilanguage && !empty($row->association) && empty($exclude))
-				{
-					if (!isset($alternates[$row->association]))
-					{
-						$alternates[$row->association] = array();
-					}
+            if ($this->noIndex($params->get('seo_category_robots') ?: $categoryRobots)) {
+                continue;
+            }
 
-					$alternates[$row->association][$row->language] = $loc;
-				};
-			}
+            $category->link = RouteHelper::getCategoryViewRoute($category->slug, $languages[$category->language] ?? null);
+            $urls[]         = $this->makeUrl('categories', $category, $config, $groups);
+        }
 
-			// Add alternates to categories
-			if (!empty($alternates))
-			{
-				foreach ($categories as &$category)
-				{
-					$category->alternates = ($category->alternates) ? $alternates[$category->alternates] : false;
-				}
-			}
+        if ($addProducts) {
+            $ids    = $this->categoryIds('products_categories_include');
+            $images = (bool) $this->params->get('products_images_enable', 1);
 
-			// Add categories to urls
-			$urls = array_merge($urls, $categories);
-		}
+            foreach ($catalog->products($ids, $images) as $product) {
+                $product->link = $this->productLink($product, $categories, $languages, $config->get('defaultLanguage'));
 
-		// Articles
-		if ($this->params->get('products_enable', false))
-		{
-			$rows       = $this->getProducts();
-			$changefreq = $this->params->get('products_changefreq', $config->get('changefreq', 'weekly'));
-			$priority   = $this->params->get('productss_priority', $config->get('priority', '0.5'));
+                if ($product->link !== null) {
+                    $urls[] = $this->makeUrl('products', $product, $config, $groups);
+                }
+            }
+        }
 
-			$products_images_enable = $this->params->get('products_images_enable', 1);
+        // Only link translations which passed the same publication, language and sitemap filters.
+        foreach ($groups as $translations) {
+            if (\count($translations) < 2) {
+                continue;
+            }
 
-			// Add products to urls arrays
-			$products = array();
+            $links = array_map(static fn ($url) => $url->loc, $translations);
 
-			foreach ($rows as $row)
-			{
-				// Prepare article object
-				$product             = new \stdClass();
-				$product->type       = Text::_('PLG_JLSITEMAP_RADICALMART_TYPES_PRODUCT');
-				$product->title      = $row->title;
-				$product->loc        = $row->link;
-				$product->changefreq = $changefreq;
-				$product->priority   = $priority;
-				$product->exclude    = (!empty($exclude)) ? $exclude : false;
-				$product->alternates = AssociationHelper::getAssociations($row->id, 'product') ?? false;
+            foreach ($translations as $url) {
+                $url->alternates = $links;
+            }
+        }
 
-				if ($products_images_enable)
-				{
-					$image = $row->media->get('gallery.0.src');
-					if (!empty($image))
-					{
-						$product->images = array(Uri::root() . ltrim($image, '/'));
-					}
-				}
+        $event->setArgument('0', $urls);
+    }
 
-				// Add article to array
-				$products[] = $product;
-			}
+    /**
+     * ProductModel requires a published main category in the page language.
+     * A separate route category is optional and may fall back to the main one.
+     *
+     * @param  array<int, \stdClass>  $categories
+     * @param  array<string, string>  $languages
+     */
+    private function productLink(\stdClass $product, array $categories, array $languages, ?string $defaultLanguage): ?string
+    {
+        $category = $categories[$product->category] ?? null;
 
-			// Add products to urls
-			$urls = array_merge($urls, $products);
-		}
+        if (!$category) {
+            return null;
+        }
 
-		return $urls;
-	}
+        $params = new Registry($product->params);
 
-	/**
-	 * Get categories
-	 *
-	 * @return array Categories.
-	 *
-	 * @since 1.0.0
-	 */
-	public function getCategories()
-	{
+        if ($this->noIndex($params->get('seo_product_robots') ?: $category->productRobots)) {
+            return null;
+        }
 
-		if (!$model = Factory::getApplication()->bootComponent('com_radicalmart')->getMVCFactory()->createModel('Categories', 'Site', ['ignore_request' => true]))
-		{
-			throw new \Exception(Text::_('MOD_RADICALMART_CATEGORIES_ERROR_MODEL_NOT_FOUND'), 500);
-		}
+        $language = $product->language === '*' ? $category->language : $product->language;
+        $current  = $language === '*' ? $defaultLanguage : $language;
 
-		$model->setState('params', Factory::getApplication()->getParams());
-		$model->setState('filter.published', 1);
+        if ($languages && $category->language !== '*' && $category->language !== $current) {
+            return null;
+        }
 
-		// Check include
-		if ($this->params->get('categories_include'))
-		{
-			$model->setState('filter.item_id', $this->params->get('categories_include'));
-			$model->setState('filter.item_id.include', $this->params->get('categories_mode', true));
-		}
+        $route = $categories[$product->category_route] ?? $category;
 
-		return $model->getItems();
-	}
+        if ($languages && $route->language !== '*' && $route->language !== $current) {
+            $route = $category;
+        }
 
-	/**
-	 * Get products
-	 *
-	 * @return array Products.
-	 *
-	 * @since 1.0.0
-	 */
-	public function getProducts()
-	{
-		if (!$model = Factory::getApplication()->bootComponent('com_radicalmart')->getMVCFactory()->createModel('Products', 'Site', ['ignore_request' => true]))
-		{
-			throw new \Exception(Text::_('MOD_RADICALMART_CATEGORY_ERROR_MODEL_NOT_FOUND'), 500);
-		}
+        $slug = RouteHelper::createSlug($product->id, $product->alias);
 
-		$model->setState('params', Factory::getApplication()->getParams());
-		$model->setState('filter.categories', $this->params->get('products_categories_include'));
-		$model->setState('filter.published', 1);
+        return RouteHelper::getProductRoute($slug, $route->slug, $languages[$language] ?? null);
+    }
 
-		// Get items
-		$items = $model->getItems();
+    /**
+     * SEF routing converts the tag to the URL language code. Plain links bypass that step.
+     *
+     * @return  array<string, string>
+     */
+    private function routeLanguages(Registry $config): array
+    {
+        if (!$config->get('multilanguage')) {
+            return [];
+        }
 
-		return $items;
-	}
+        $languages = ['*' => '*'];
+        $access    = $config->get('guestAccess');
+
+        foreach (LanguageHelper::getLanguages() as $language) {
+            if ($access === null || \in_array($language->access, $access)) {
+                $languages[$language->lang_code] = $config->get('siteSef', true) ? $language->lang_code : $language->sef;
+            }
+        }
+
+        return $languages;
+    }
+
+    /** @return int[] */
+    private function categoryIds(string $key): array
+    {
+        return array_filter(array_map('intval', (array) $this->params->get($key, [])));
+    }
+
+    private function noIndex(string $robots): bool
+    {
+        return preg_match('/\b(?:noindex|none)\b/i', $robots) === 1;
+    }
+
+    /** @param array<string, array<\stdClass>> $groups */
+    private function makeUrl(string $section, \stdClass $row, Registry $config, array &$groups): \stdClass
+    {
+        $product = $section === 'products';
+        $url     = new \stdClass();
+
+        $url->type  = $this->getApplication()->getLanguage()->_($product ? 'PLG_JLSITEMAP_RADICALMART_TYPES_PRODUCT' : 'PLG_JLSITEMAP_RADICALMART_TYPES_CATEGORY');
+        $url->title = $row->title;
+
+        // JL Sitemap routes internal links itself only when SEF is enabled.
+        $url->loc        = $config->get('siteSef', true) ? $row->link : Uri::root(true) . '/' . $row->link;
+        $url->changefreq = $this->params->get($section . '_changefreq', $config->get('changefreq', 'weekly'));
+        $url->priority   = $this->params->get($section . '_priority', $config->get('priority', '0.5'));
+        $url->exclude    = false;
+        $url->alternates = false;
+
+        if ($product) {
+            $url->lastmod = $row->modified && !str_starts_with($row->modified, '0000-') ? $row->modified : $row->created;
+        }
+
+        if (!empty($row->association) && $row->language !== '*') {
+            $groups[$section . ':' . $row->association][$row->language] = $url;
+        }
+
+        if (!empty($row->media) && ($image = $this->imageUrl($row->media))) {
+            $url->images = [$image];
+        }
+
+        return $url;
+    }
+
+    private function imageUrl(string $json): ?string
+    {
+        $media = json_decode($json, true);
+        $image = $media['image'] ?? '';
+
+        if (!$image && \is_array($media['gallery'] ?? null)) {
+            foreach ($media['gallery'] as $item) {
+                if (($item['type'] ?? 'image') === 'image' && !empty($item['src'])) {
+                    $image = $item['src'];
+                    break;
+                }
+            }
+        }
+
+        if (!\is_string($image)) {
+            return null;
+        }
+
+        $image = trim(explode('#', $image, 2)[0]);
+
+        if ($image === '' || $image === '/' || str_starts_with($image, '?')) {
+            return null;
+        }
+
+        if (str_starts_with($image, '//')) {
+            return Uri::getInstance()->getScheme() . ':' . $image;
+        }
+
+        if (parse_url($image, PHP_URL_SCHEME) !== null) {
+            return preg_match('~^https?://~i', $image) ? $image : null;
+        }
+
+        return Uri::root() . ltrim($image, '/');
+    }
 }

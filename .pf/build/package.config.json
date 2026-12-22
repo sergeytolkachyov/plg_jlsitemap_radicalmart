@@ -1,0 +1,22 @@
+{
+  "name": "plg_jlsitemap_radicalmart",
+  "version": "2.0.0",
+  "root": "../..",
+  "packageDir": ".packages",
+  "include": [
+    "radicalmart.xml",
+    "script.php",
+    "services/provider.php",
+    "src/**/*.php",
+    "language/*/plg_jlsitemap_radicalmart.ini",
+    "language/*/plg_jlsitemap_radicalmart.sys.ini"
+  ],
+  "author": "WebTolk",
+  "authorEmail": "info@web-tolk.ru",
+  "link": "https://web-tolk.ru",
+  "replace": {
+    "versionXml": true,
+    "sinceResetToken": "__SINCE_VERSION__"
+  },
+  "requiredTokens": ["__DEPLOY_VERSION__", "__SINCE_VERSION__"]
+}

@@ -2,22 +2,22 @@
 <!--
   ~ @package   JLSitemap - RadicalMart
   ~ @version   __DEPLOY_VERSION__
-  ~ @author    Dmitriy Vasyukov - https://fictionlabs.ru
+  ~ @author    WebTolk
   ~ @copyright Copyright (c) 2023 Fictionlabs. All rights reserved.
   ~ @license   GNU/GPL license: http://www.gnu.org/copyleft/gpl.html
-  ~ @link      https://fictionlabs.ru/
+  ~ @link      https://web-tolk.ru
   -->
 
-<extension version="3.9" type="plugin" group="jlsitemap" method="upgrade">
+<extension type="plugin" group="jlsitemap" method="upgrade">
     <name>PLG_JLSITEMAP_RADICALMART</name>
-    <creationDate>June 2023</creationDate>
-    <author>Dmitriy Vasyukov</author>
+    <creationDate>December 2026</creationDate>
+    <author>WebTolk</author>
     <copyright>Copyright (C) 2005 - 2022 Open Source Matters. All rights reserved.</copyright>
-    <license>GNU General Public License version 2 or later; see LICENSE.txt</license>
-    <authorEmail>info@fictionlabs.ru</authorEmail>
-    <authorUrl>https://fictionlabs.ru</authorUrl>
-    <version>1.0.1-dev</version>
-    <description>PLG_JLSITEMAP_RADICALMART_DESCRIPTION</description>
+    <license>GNU General Public License version 3 or later</license>
+    <authorEmail>info@web-tolk.ru</authorEmail>
+    <authorUrl>https://web-tolk.ru</authorUrl>
+    <version>2.0.0-dev</version>
+    <description>PLG_JLSITEMAP_RADICALMART_XML_DESCRIPTION</description>
     <scriptfile>script.php</scriptfile>
     <namespace path="src">Joomla\Plugin\JLSitemap\RadicalMart</namespace>
 
@@ -39,6 +39,11 @@
     <!-- Config parameter -->
     <config>
         <fields name="params" addfieldprefix="Joomla\Component\RadicalMart\Administrator\Field">
+            <fieldset name="basic">
+                <field name="plugin_info" type="plugininfo" filter="unset"
+                       addfieldprefix="Joomla\Plugin\JLSitemap\RadicalMart\Fields"/>
+            </fieldset>
+
             <fieldset name="products" label="PLG_JLSITEMAP_RADICALMART_PARAMS_PRODUCTS">
                 <field name="products_enable" type="radio"
                        label="PLG_JLSITEMAP_RADICALMART_PARAMS_ENABLE"
@@ -51,14 +56,15 @@
                         name="products_categories_include"
                         type="categories"
                         label="PLG_JLSITEMAP_RADICALMART_PARAMS_PRODUCT_CATEGORIES_INCLUDE"
-                        filter="integer"
+                        filter="intarray"
                         layout="joomla.form.field.list-fancy-select"
                         multiple="true"
                         showon="products_enable:1">
-                    <option value="1">JGLOBAL_ROOT_PARENT</option>
+                    <option value="1">JGLOBAL_ROOT</option>
                 </field>
                 <field name="products_images_enable" type="radio"
-                       label="JGLOBAL_FIELDSET_IMAGE_OPTIONS"
+                       label="PLG_JLSITEMAP_RADICALMART_PARAMS_IMAGES"
+                       showon="products_enable:1"
                        default="1"
                        class="btn-group btn-group-yesno">
                     <option value="0">JNO</option>
@@ -111,14 +117,13 @@
                         name="categories_include"
                         type="categories"
                         label="PLG_JLSITEMAP_RADICALMART_PARAMS_CATEGORIES_INCLUDE"
-                        filter="integer"
+                        filter="intarray"
                         layout="joomla.form.field.list-fancy-select"
                         multiple="true"
-                        showon="categories_enable:1">
-                    <option value="1">JGLOBAL_ROOT_PARENT2</option>
-                </field>
+                        showon="categories_enable:1"/>
                 <field name="categories_images_enable" type="radio"
-                       label="JGLOBAL_FIELDSET_IMAGE_OPTIONS"
+                       label="PLG_JLSITEMAP_RADICALMART_PARAMS_IMAGES"
+                       showon="categories_enable:1"
                        default="1"
                        class="btn-group btn-group-yesno">
                     <option value="0">JNO</option>
@@ -154,10 +159,9 @@
         </fields>
     </config>
 
-    <!-- Update server -->
+    <changelogurl>https://web-tolk.ru/jchangelog?element=plg_jlsitemap_radicalmart</changelogurl>
     <updateservers>
-        <server type="extension" priority="1" name="JLSitemap - RadicalMart">
-            https://sovmart.ru/update?element=plg_jlsitemap_radicalmart
-        </server>
+        <server type="extension" priority="1" name="JLSitemap - RadicalMart updates">https://web-tolk.ru/jupdate?element=plg_jlsitemap_radicalmart</server>
+        <server type="extension" priority="2" name="JLSitemap - RadicalMart">https://sovmart.ru/update?element=plg_jlsitemap_radicalmart</server>
     </updateservers>
 </extension>
