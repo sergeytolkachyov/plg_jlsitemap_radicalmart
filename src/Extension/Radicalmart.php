@@ -9,6 +9,8 @@
  * @link      https://web-tolk.ru
  */
 
+declare(strict_types=1);
+
 namespace Joomla\Plugin\JLSitemap\RadicalMart\Extension;
 
 use Joomla\CMS\Component\ComponentHelper;
@@ -27,18 +29,44 @@ use Joomla\Registry\Registry;
 \defined('_JEXEC') or die;
 // phpcs:enable PSR1.Files.SideEffects
 
+/**
+ * Adds RadicalMart categories and products to JL Sitemap.
+ *
+ * @since  0.0.1
+ */
 final class Radicalmart extends CMSPlugin implements SubscriberInterface
 {
     use DatabaseAwareTrait;
 
+    /**
+     * Whether Joomla should load the plugin language files automatically.
+     *
+     * @var    boolean
+     * @since  0.0.1
+     */
     protected $autoloadLanguage = true;
 
-    /** @return array<string, string> */
+    /**
+     * Returns the events handled by the plugin.
+     *
+     * @return  array<string, string>  Listener method names keyed by event name.
+     *
+     * @since   2.0.0
+     */
     public static function getSubscribedEvents(): array
     {
         return ['onGetUrls' => 'onGetUrls'];
     }
 
+    /**
+     * Appends eligible category and product URLs to the sitemap.
+     *
+     * @param   Event  $event  The JL Sitemap event containing the URL list and sitemap settings.
+     *
+     * @return  void
+     *
+     * @since   0.0.1
+     */
     public function onGetUrls(Event $event): void
     {
         $addCategories = (bool) $this->params->get('categories_enable', 1);
@@ -81,16 +109,18 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
                 continue;
             }
 
-            $category->link = RouteHelper::getCategoryViewRoute($category->slug, $languages[$category->language] ?? null);
+            $language       = $languages[$category->language] ?? null;
+            $category->link = RouteHelper::getCategoryViewRoute($category->slug, $language);
             $urls[]         = $this->makeUrl('categories', $category, $config, $groups);
         }
 
         if ($addProducts) {
-            $ids    = $this->categoryIds('products_categories_include');
-            $images = (bool) $this->params->get('products_images_enable', 1);
+            $ids             = $this->categoryIds('products_categories_include');
+            $images          = (bool) $this->params->get('products_images_enable', 1);
+            $defaultLanguage = $config->get('defaultLanguage');
 
             foreach ($catalog->products($ids, $images) as $product) {
-                $product->link = $this->productLink($product, $categories, $languages, $config->get('defaultLanguage'));
+                $product->link = $this->productLink($product, $categories, $languages, $defaultLanguage);
 
                 if ($product->link !== null) {
                     $urls[] = $this->makeUrl('products', $product, $config, $groups);
@@ -115,14 +145,23 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * ProductModel requires a published main category in the page language.
-     * A separate route category is optional and may fall back to the main one.
+     * Builds the product route, falling back to the main category when necessary.
      *
-     * @param  array<int, \stdClass>  $categories
-     * @param  array<string, string>  $languages
+     * @param   \stdClass              $product          The product record.
+     * @param   array<int, \stdClass>  $categories       Published categories keyed by ID.
+     * @param   array<string, string>  $languages        Route language codes keyed by language tag.
+     * @param   string|null            $defaultLanguage  The default language tag for language-neutral pages.
+     *
+     * @return  string|null  The internal route, or null if the product is excluded from the sitemap.
+     *
+     * @since   2.0.0
      */
-    private function productLink(\stdClass $product, array $categories, array $languages, ?string $defaultLanguage): ?string
-    {
+    private function productLink(
+        \stdClass $product,
+        array $categories,
+        array $languages,
+        ?string $defaultLanguage
+    ): ?string {
         $category = $categories[$product->category] ?? null;
 
         if (!$category) {
@@ -154,9 +193,13 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * SEF routing converts the tag to the URL language code. Plain links bypass that step.
+     * Gets the languages available to guests for use in RadicalMart routes.
      *
-     * @return  array<string, string>
+     * @param   Registry  $config  The JL Sitemap settings.
+     *
+     * @return  array<string, string>  Language tags for SEF routing or URL codes for plain links, keyed by tag.
+     *
+     * @since   2.0.0
      */
     private function routeLanguages(Registry $config): array
     {
@@ -166,34 +209,70 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
 
         $languages = ['*' => '*'];
         $access    = $config->get('guestAccess');
+        $sef       = $config->get('siteSef', true);
+
+        if ($access !== null) {
+            $access = array_map('intval', (array) $access);
+        }
 
         foreach (LanguageHelper::getLanguages() as $language) {
-            if ($access === null || \in_array($language->access, $access)) {
-                $languages[$language->lang_code] = $config->get('siteSef', true) ? $language->lang_code : $language->sef;
+            if ($access === null || \in_array((int) $language->access, $access, true)) {
+                $languages[$language->lang_code] = $sef ? $language->lang_code : $language->sef;
             }
         }
 
         return $languages;
     }
 
-    /** @return int[] */
+    /**
+     * Gets the category IDs selected in a plugin parameter.
+     *
+     * @param   string  $key  The name of the category selection parameter.
+     *
+     * @return  int[]  The selected non-zero category IDs.
+     *
+     * @since   2.0.0
+     */
     private function categoryIds(string $key): array
     {
         return array_filter(array_map('intval', (array) $this->params->get($key, [])));
     }
 
+    /**
+     * Checks whether the robots directives prevent indexing.
+     *
+     * @param   string  $robots  The effective robots directives for the page.
+     *
+     * @return  boolean  True if the directives include noindex or none.
+     *
+     * @since   2.0.0
+     */
     private function noIndex(string $robots): bool
     {
         return preg_match('/\b(?:noindex|none)\b/i', $robots) === 1;
     }
 
-    /** @param array<string, array<\stdClass>> $groups */
+    /**
+     * Creates a sitemap entry and groups it with its translations.
+     *
+     * @param   string                      $section  The settings prefix, categories or products.
+     * @param   \stdClass                   $row      The category or product with its route.
+     * @param   Registry                    $config   The JL Sitemap settings.
+     * @param   array<string, \stdClass[]>  $groups   Entries grouped by association and language tag.
+     *
+     * @return  \stdClass  The URL entry for JL Sitemap.
+     *
+     * @since   2.0.0
+     */
     private function makeUrl(string $section, \stdClass $row, Registry $config, array &$groups): \stdClass
     {
         $product = $section === 'products';
-        $url     = new \stdClass();
+        $typeKey = $product
+            ? 'PLG_JLSITEMAP_RADICALMART_TYPES_PRODUCT'
+            : 'PLG_JLSITEMAP_RADICALMART_TYPES_CATEGORY';
 
-        $url->type  = $this->getApplication()->getLanguage()->_($product ? 'PLG_JLSITEMAP_RADICALMART_TYPES_PRODUCT' : 'PLG_JLSITEMAP_RADICALMART_TYPES_CATEGORY');
+        $url        = new \stdClass();
+        $url->type  = $this->getApplication()?->getLanguage()?->_($typeKey) ?? $typeKey;
         $url->title = $row->title;
 
         // JL Sitemap routes internal links itself only when SEF is enabled.
@@ -204,7 +283,9 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
         $url->alternates = false;
 
         if ($product) {
-            $url->lastmod = $row->modified && !str_starts_with($row->modified, '0000-') ? $row->modified : $row->created;
+            $url->lastmod = $row->modified && !str_starts_with($row->modified, '0000-')
+                ? $row->modified
+                : $row->created;
         }
 
         if (!empty($row->association) && $row->language !== '*') {
@@ -218,6 +299,15 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
         return $url;
     }
 
+    /**
+     * Resolves the main image or the first gallery image to an absolute URL.
+     *
+     * @param   string  $json  The JSON-encoded RadicalMart media field.
+     *
+     * @return  string|null  The image URL, or null if no usable image was found.
+     *
+     * @since   2.0.0
+     */
     private function imageUrl(string $json): ?string
     {
         $media = json_decode($json, true);
@@ -243,11 +333,19 @@ final class Radicalmart extends CMSPlugin implements SubscriberInterface
         }
 
         if (str_starts_with($image, '//')) {
-            return Uri::getInstance()->getScheme() . ':' . $image;
+            $image = Uri::getInstance()->getScheme() . ':' . $image;
         }
 
-        if (parse_url($image, PHP_URL_SCHEME) !== null) {
-            return preg_match('~^https?://~i', $image) ? $image : null;
+        $parts = parse_url($image);
+
+        if ($parts === false) {
+            return null;
+        }
+
+        if (isset($parts['scheme'])) {
+            return !empty($parts['host']) && \in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+                ? $image
+                : null;
         }
 
         return Uri::root() . ltrim($image, '/');

@@ -1,33 +1,16 @@
 <?php
 
 use Joomla\CMS\Factory;
-use Joomla\CMS\Session\Session;
 use Joomla\Console\Application;
 use Joomla\Console\Command\AbstractCommand;
-use Joomla\Session\SessionInterface;
+use Joomla\Plugin\JLSitemap\RadicalMart\Tests\JoomlaBootstrap;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
-$root = getenv('JOOMLA_ROOT');
+require_once __DIR__ . '/JoomlaBootstrap.php';
 
-if (PHP_SAPI !== 'cli' || !$root || !is_file($root . '/configuration.php')) {
-    throw new RuntimeException('Run from CLI with JOOMLA_ROOT set to a Joomla test site.');
-}
-
-// phpcs:disable PSR1.Files.SideEffects
-\define('_JEXEC', 1);
-\define('JPATH_BASE', realpath($root));
-// phpcs:enable PSR1.Files.SideEffects
-require JPATH_BASE . '/includes/defines.php';
-require JPATH_BASE . '/includes/framework.php';
-
-$container = Factory::getContainer();
-
-foreach (['session', Session::class, Joomla\Session\Session::class, SessionInterface::class] as $alias) {
-    $container->alias($alias, 'session.cli');
-}
-
+$container            = JoomlaBootstrap::boot();
 $app                  = $container->get(Application::class);
 Factory::$application = $app;
 

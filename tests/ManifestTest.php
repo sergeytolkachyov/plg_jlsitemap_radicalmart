@@ -2,6 +2,10 @@
 
 namespace Joomla\Plugin\JLSitemap\RadicalMart\Tests;
 
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Language\Text;
+use Joomla\Plugin\JLSitemap\RadicalMart\Fields\PlugininfoField;
 use PHPUnit\Framework\TestCase;
 
 final class ManifestTest extends TestCase
@@ -21,6 +25,31 @@ final class ManifestTest extends TestCase
         self::assertSame('2', (string) $servers[1]['priority']);
         self::assertSame('https://sovmart.ru/update?element=' . $element, (string) $servers[1]);
         self::assertSame('https://web-tolk.ru/jchangelog?element=' . $element, (string) $xml->changelogurl);
+    }
+
+    public function testPluginInfoFieldRendersOwnManifest(): void
+    {
+        $root = \dirname(__DIR__);
+        $xml  = simplexml_load_file($root . '/radicalmart.xml', \SimpleXMLElement::class, LIBXML_NONET);
+        self::assertNotFalse($xml);
+
+        $app = Factory::getApplication();
+
+        if (!$app->getDocument()) {
+            $app->loadDocument();
+        }
+
+        self::assertTrue($app->getLanguage()->load('plg_jlsitemap_radicalmart', $root, 'en-GB', true));
+
+        $form = new Form('plg_jlsitemap_radicalmart');
+        self::assertTrue($form->load('<form>' . $xml->config->fields->asXML() . '</form>'));
+        $field = $form->getField('plugin_info', 'params');
+        self::assertInstanceOf(PlugininfoField::class, $field);
+
+        $input = $field->input;
+        self::assertStringContainsString('v.' . $xml->version, $input);
+        self::assertStringContainsString(Text::_('PLG_JLSITEMAP_RADICALMART_DESC'), $input);
+        self::assertStringNotContainsString('PLG_JLSITEMAP_RADICALMART_DESC', $input);
     }
 
     public function testConfigurationAndTranslations(): void
@@ -73,7 +102,10 @@ final class ManifestTest extends TestCase
         }
 
         foreach (['plugin', 'sys'] as $group) {
-            self::assertEqualsCanonicalizing(array_keys($strings[$group]['en-GB']), array_keys($strings[$group]['ru-RU']));
+            self::assertEqualsCanonicalizing(
+                array_keys($strings[$group]['en-GB']),
+                array_keys($strings[$group]['ru-RU'])
+            );
         }
 
         foreach (['en-GB', 'ru-RU'] as $language) {

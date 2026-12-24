@@ -3,13 +3,15 @@
 namespace Joomla\Plugin\JLSitemap\RadicalMart\Tests;
 
 use Joomla\CMS\Component\ComponentHelper;
-use Joomla\CMS\Factory;
+use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Component\RadicalMart\Site\Mapping\CategoryMapping;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
+use Joomla\DI\Container;
 use Joomla\Event\Dispatcher;
+use Joomla\Event\DispatcherInterface;
 use Joomla\Event\Event;
 use Joomla\Plugin\JLSitemap\RadicalMart\Extension\Radicalmart;
 use Joomla\Registry\Registry;
@@ -70,13 +72,15 @@ final class RadicalmartTest extends TestCase
     private function urls(array $params = [], array $options = []): array
     {
         $dispatcher = new Dispatcher();
-        $config     = ['type' => 'jlsitemap', 'name' => 'radicalmart', 'params' => new Registry($params)];
-        $plugin     = version_compare(JVERSION, '5.4', '>=')
-            ? new Radicalmart($config)
-            : new Radicalmart($dispatcher, $config);
+        $container  = new Container();
+        $container->share(DispatcherInterface::class, $dispatcher);
+        $container->share(DatabaseInterface::class, $this->db);
+        $provider = require \dirname(__DIR__) . '/services/provider.php';
+        $provider->register($container);
 
-        $plugin->setApplication(Factory::getApplication());
-        $plugin->setDatabase($this->db);
+        $plugin = $container->get(PluginInterface::class);
+        self::assertInstanceOf(Radicalmart::class, $plugin);
+        $plugin->params = new Registry($params);
         $dispatcher->addSubscriber($plugin);
 
         $existing = (object) ['title' => 'Other plugin'];
@@ -111,7 +115,8 @@ final class RadicalmartTest extends TestCase
         $filters = ['categories_include' => ['2'], 'products_categories_include' => ['3']];
         self::assertSame(['Shop', 'A'], array_keys($this->urls($filters)));
         self::assertSame(['Sale', 'A'], array_keys($this->urls($filters + ['categories_mode' => '0'])));
-        self::assertSame(['A', 'B'], array_keys($this->urls(['categories_enable' => 0, 'products_categories_include' => [1, 2]])));
+        $products = ['categories_enable' => 0, 'products_categories_include' => [1, 2]];
+        self::assertSame(['A', 'B'], array_keys($this->urls($products)));
         self::assertSame(['Shop', 'Sale'], array_keys($this->urls(['products_enable' => 0])));
         self::assertSame([], $this->urls(['categories_enable' => 0, 'products_enable' => 0]));
     }
@@ -120,7 +125,9 @@ final class RadicalmartTest extends TestCase
     {
         $this->sql('UPDATE #__radicalmart_categories SET ' . $this->db->quoteName('show') . ' = 0 WHERE id=3');
         $this->sql(<<<'SQL'
-            UPDATE #__radicalmart_categories SET params='{"seo_category_robots":"NOINDEX, follow","seo_product_robots":"noindex, nofollow"}' WHERE id=2
+            UPDATE #__radicalmart_categories
+            SET params='{"seo_category_robots":"NOINDEX, follow","seo_product_robots":"noindex, nofollow"}'
+            WHERE id=2
             SQL);
         $this->sql(<<<'SQL'
             UPDATE #__radicalmart_products SET params='{"seo_product_robots":"index, follow"}' WHERE id=1
@@ -138,7 +145,8 @@ final class RadicalmartTest extends TestCase
         try {
             $shop->setParams(new Registry());
             self::assertSame([], $this->urls([], $options));
-            self::assertSame(['Shop', 'Sale', 'A', 'B'], array_keys($this->urls([], ['siteRobots' => 'index, nofollow'])));
+            $indexed = $this->urls([], ['siteRobots' => 'index, nofollow']);
+            self::assertSame(['Shop', 'Sale', 'A', 'B'], array_keys($indexed));
 
             $this->sql(<<<'SQL'
                 UPDATE #__radicalmart_categories SET params='{"seo_category_robots":"index, follow"}' WHERE id=2
@@ -155,16 +163,22 @@ final class RadicalmartTest extends TestCase
     public function testImagesAndPlainLinks(): void
     {
         $this->sql(<<<'SQL'
-            UPDATE #__radicalmart_categories SET media='{"image":"/images/a.jpg#joomlaImage://local-images/a.jpg?width=1"}' WHERE id=2
+            UPDATE #__radicalmart_categories
+            SET media='{"image":"/images/a.jpg#joomlaImage://local-images/a.jpg?width=1"}'
+            WHERE id=2
             SQL);
         $this->sql(<<<'SQL'
             UPDATE #__radicalmart_categories SET media='{"image":""}' WHERE id=3
             SQL);
         $this->sql(<<<'SQL'
-            UPDATE #__radicalmart_products SET media='{"image":"https://cdn.example.test/main.jpg","gallery":[{"src":"other.jpg"}]}' WHERE id=1
+            UPDATE #__radicalmart_products
+            SET media='{"image":"https://cdn.example.test/main.jpg","gallery":[{"src":"other.jpg"}]}'
+            WHERE id=1
             SQL);
         $this->sql(<<<'SQL'
-            UPDATE #__radicalmart_products SET media='{"gallery":[{"type":"video","src":"v.mp4"},{"type":"image","src":"images/b.jpg"}]}' WHERE id=2
+            UPDATE #__radicalmart_products
+            SET media='{"gallery":[{"type":"video","src":"v.mp4"},{"type":"image","src":"images/b.jpg"}]}'
+            WHERE id=2
             SQL);
 
         $urls = $this->urls([], ['siteSef' => false]);
@@ -223,6 +237,8 @@ final class RadicalmartTest extends TestCase
         self::assertSame(['Shop', 'Sale', 'A'], array_keys($urls));
         self::assertStringEndsWith('&category=2:shop&lang=' . $languages[0]->sef, $urls['A']->loc);
         self::assertStringEndsWith('&lang=' . $languages[1]->sef, $urls['Sale']->loc);
+        $access = [(string) $languages[0]->access];
+        self::assertArrayHasKey('Shop', $this->urls([], $options + ['guestAccess' => $access]));
         self::assertSame([], $this->urls([], $options + ['guestAccess' => []]));
     }
 
@@ -240,6 +256,24 @@ final class RadicalmartTest extends TestCase
         self::assertFalse(isset($urls['B']->images));
     }
 
+    public function testRemoteImagesRequireAHost(): void
+    {
+        $this->sql(<<<'SQL'
+            UPDATE #__radicalmart_categories SET media='{"image":"//"}' WHERE id=2
+            SQL);
+        $this->sql(<<<'SQL'
+            UPDATE #__radicalmart_products SET media='{"image":"https://"}' WHERE id=1
+            SQL);
+        $this->sql(<<<'SQL'
+            UPDATE #__radicalmart_products SET media='{"image":"//cdn.example.test/cover.jpg"}' WHERE id=2
+            SQL);
+        $urls = $this->urls();
+
+        self::assertFalse(isset($urls['Shop']->images));
+        self::assertFalse(isset($urls['A']->images));
+        self::assertSame([Uri::getInstance()->getScheme() . '://cdn.example.test/cover.jpg'], $urls['B']->images);
+    }
+
     public function testMultipleBatchesWithGaps(): void
     {
         $values = [];
@@ -249,8 +283,11 @@ final class RadicalmartTest extends TestCase
             $values[] = "($id, 'Test $id', 'test-$id', '1,2')";
         }
 
-        $this->sql('INSERT INTO #__radicalmart_products (id, title, alias, categories_all) VALUES ' . implode(',', $values));
-        $urls = $this->urls(['categories_enable' => 0, 'products_categories_include' => [2]], ['multilanguage' => true]);
+        $this->sql(
+            'INSERT INTO #__radicalmart_products (id, title, alias, categories_all) VALUES ' . implode(',', $values)
+        );
+        $params = ['categories_enable' => 0, 'products_categories_include' => [2]];
+        $urls   = $this->urls($params, ['multilanguage' => true]);
 
         self::assertCount(1003, $urls);
         self::assertSame('Test 10010', array_key_last($urls));

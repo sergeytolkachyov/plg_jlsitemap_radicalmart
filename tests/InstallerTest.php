@@ -14,14 +14,19 @@ final class InstallerTest extends TestCase
 {
     public static function actions(): array
     {
-        return [['install', 1], ['update', 0], ['uninstall', 0]];
+        return [
+            'install'                 => ['install', 1, true],
+            'update'                  => ['update', 0, true],
+            'update without language' => ['update', 0, false],
+            'uninstall'               => ['uninstall', 0, true],
+        ];
     }
 
     /** @dataProvider actions */
-    public function testOnlyInitialInstallEnablesThisPlugin(string $action, int $writes): void
+    public function testOnlyInitialInstallEnablesThisPlugin(string $action, int $writes, bool $withLanguage): void
     {
         $app = $this->createMock(AdministratorApplication::class);
-        $app->method('getLanguage')->willReturn(Factory::getApplication()->getLanguage());
+        $app->method('getLanguage')->willReturn($withLanguage ? Factory::getApplication()->getLanguage() : null);
         $app->expects(self::once())->method('enqueueMessage')
             ->with(self::stringContains('https://web-tolk.ru'), 'info');
 
