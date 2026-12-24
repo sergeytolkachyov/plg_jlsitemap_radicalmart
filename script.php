@@ -168,8 +168,6 @@ return new class () implements ServiceProviderInterface {
                     $name        = Text::_(self::LANGUAGE_PREFIX);
                     $description = Text::_(self::LANGUAGE_PREFIX . '_XML_DESCRIPTION');
                     $changes     = Text::_(self::LANGUAGE_PREFIX . '_WHATS_NEW');
-                    $extensions  = Text::_(self::LANGUAGE_PREFIX . '_EXTENSIONS');
-                    $community   = htmlspecialchars(Text::_(self::LANGUAGE_PREFIX . '_COMMUNITY_LINKS'), ENT_QUOTES);
                     $chat        = Text::_(self::LANGUAGE_PREFIX . '_JOOMLARU_TELEGRAM_CHAT');
                     $channel     = Text::_(self::LANGUAGE_PREFIX . '_WEBTOLK_TELEGRAM_CHANNEL');
                     $max         = Text::_(self::LANGUAGE_PREFIX . '_MAX_CHANNEL');
@@ -185,7 +183,7 @@ return new class () implements ServiceProviderInterface {
                             </div>
                             <div class="col-12 col-md-4 p-0 d-flex flex-column justify-content-start">
                                 <img width="180" src="https://web-tolk.ru/web_tolk_logo_wide.png" alt="WebTolk">
-                                <p>{$extensions}</p>
+                                <p>Joomla Extensions</p>
                                 <p class="btn-group">
                                     <a class="btn btn-sm btn-outline-primary" href="https://web-tolk.ru"
                                        target="_blank" rel="noopener noreferrer">https://web-tolk.ru</a>
@@ -194,7 +192,7 @@ return new class () implements ServiceProviderInterface {
                                     </a>
                                 </p>
                                 <div class="btn-group-vertical mb-3 web-tolk-btn-links" role="group"
-                                     aria-label="{$community}">
+                                     aria-label="WebTolk community links">
                                     <a class="btn btn-danger text-white w-100" href="https://t.me/joomlaru"
                                        target="_blank" rel="noopener noreferrer">{$chat}</a>
                                     <a class="btn btn-primary text-white w-100" href="https://t.me/webtolkru"
